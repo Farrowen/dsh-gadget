@@ -248,8 +248,11 @@ agent.ctx.tools.restrict({ allow: [...这个会话允许的工具名] })
 `window.__ModuleLoader__.load({ id, factory })`），注册进 `conversation.input.right` 这个 slot。
 
 ## 安装
-
 没有发 npm，只走 GitHub 仓库 / 本地目录两种装法。
+
+**这个仓库用的是 SHA-256 哈希**。需要 git 2.42+，
+否则 pnpm 拉源码时会报 `unexpected capabilities^{}` 或 `the receiving end does not support this repository's hash algorithm`。
+本地目录装（`link:` / 绝对路径）不受影响。
 
 **① 插件页装（推荐）**：DSH 左侧栏 **插件 → 安装**，填仓库地址 `github:Farrowen/dsh-gadget`
 （或 `https://github.com/Farrowen/dsh-gadget`、或本地目录的绝对路径），确认后刷新页面。
