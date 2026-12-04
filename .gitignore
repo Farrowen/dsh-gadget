@@ -1,0 +1,6 @@
+node_modules/
+*.log
+state.json
+.DS_Store
+# 自测脚本不进仓库（本地保留）
+test/
