@@ -211,7 +211,8 @@ tag: critical
 
 ## 版本沿革
 
-本包从 `dsh-tool-switch`（会话级工具开关）演化而来，`dsh-gadget@0.3.0` 起改名并扩成四页签。
+本包从 `dsh-tool-switch`（会话级工具开关）演化而来，`dsh-gadget@0.3.0` 起改名并扩成四页签；
+0.3.0 同时发布到了 npm（`dsh-gadget`）。
 
 | 功能 | 来历 |
 |---|---|
@@ -248,17 +249,27 @@ agent.ctx.tools.restrict({ allow: [...这个会话允许的工具名] })
 `window.__ModuleLoader__.load({ id, factory })`），注册进 `conversation.input.right` 这个 slot。
 
 ## 安装
-没有发 npm，只走 GitHub 仓库 / 本地目录两种装法。
 
-**这个仓库用的是 SHA-256 哈希**。需要 git 2.42+，
-否则 pnpm 拉源码时会报 `unexpected capabilities^{}` 或 `the receiving end does not support this repository's hash algorithm`。
-本地目录装（`link:` / 绝对路径）不受影响。
+三种装法任选其一。**优先 npm**：预构建包不经过 git，也不触发 `allowBuilds` 构建授权。
 
-**① 插件页装（推荐）**：DSH 左侧栏 **插件 → 安装**，填仓库地址 `github:Farrowen/dsh-gadget`
+> **这个仓库用的是 SHA-256 哈希**（GitHub 2026-12 起的预览特性）。从 GitHub 装的机器需要 git ≥ 2.42，
+> 否则 pnpm 拉源码时会报 `unexpected capabilities^{}` 或
+> `the receiving end does not support this repository's hash algorithm`。
+> 从 npm 装、或本地目录装（`link:` / 绝对路径）都不受影响。
+
+**① npm 装（推荐）**：DSH 左侧栏 **插件 → 安装**，填 `dsh-gadget`；或在 profile 目录里：
+
+```powershell
+cd <PROFILE_DIR>                                   # …\harness\profiles\desktop
+pnpm add dsh-gadget
+# 再把 "dsh-gadget" 加进本目录 package.json 的 dsh.profile.bundles 数组
+```
+
+**② 插件页装 GitHub / 本地目录**：填仓库地址 `github:Farrowen/dsh-gadget`
 （或 `https://github.com/Farrowen/dsh-gadget`、或本地目录的绝对路径），确认后刷新页面。
 它会调用 pnpm，并把包记进 profile 的 `dsh.profile.bundles`。
 
-**② 自己用包管理器装**：
+**③ 自己用包管理器装 GitHub 源码**：
 
 ```powershell
 cd <PROFILE_DIR>                                   # …\harness\profiles\desktop
@@ -290,8 +301,10 @@ node test\probe-client-graph.mjs
 
 3. 页面里：输入框右下角出现 `⚙ 工具`。看不到就先 Ctrl+R，再查下面常见问题。
 
-> 从 GitHub 装时 pnpm 会按仓库里的 `package.json` 取源码；仓库不需要先打包，但必须让
-> `index.js`、`lib/`、`assets/`、`locale/`、`cordis.patch.yml` 都在仓库里（`.gitignore` 别把它们排除）。
+> 从 npm 装时 pnpm 直接取预构建 tarball，不碰 git，所以不受下一条影响。
+> 从 GitHub 装时 pnpm 会按仓库里的 `package.json` 取源码（**要求 git ≥ 2.42**，因为仓库是 SHA-256）；
+> 仓库不需要先打包，但必须让 `index.js`、`lib/`、`assets/`、`locale/`、`cordis.patch.yml` 都在仓库里
+> （`.gitignore` 别把它们排除）。
 
 ## 常见问题
 
