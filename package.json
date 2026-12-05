@@ -1,7 +1,7 @@
 {
   "name": "dsh-gadget",
-  "version": "0.3.0",
-  "description": "Gadget for DeepSeek Harness: per-session tool switch plus the composer button, prompt inspector, session notes (手记) and draft refinement.",
+  "version": "0.3.1",
+  "description": "DSH plugin: per-session tool switch, prompt inspector, session notes, and draft refinement — four tabs under the composer. Zero runtime dependencies.",
   "type": "module",
   "main": "index.js",
   "exports": {

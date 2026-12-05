@@ -212,7 +212,7 @@ tag: critical
 ## 版本沿革
 
 本包从 `dsh-tool-switch`（会话级工具开关）演化而来，`dsh-gadget@0.3.0` 起改名并扩成四页签；
-0.3.0 同时发布到了 npm（`dsh-gadget`）。
+0.3.0 已发布到 npm（`dsh-gadget`）；0.3.1 只改文档，用来刷掉 npm 页面上那句「没有发 npm」的旧说明。
 
 | 功能 | 来历 |
 |---|---|
