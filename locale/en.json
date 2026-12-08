@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Gadget",
-    "description": "Per-session tool switch, prompt inspector, session notes and draft refinement. Hidden tools leave the prompt and cannot be called."
+    "description": "Per-session tool switch, prompt inspector, shared notes and draft refinement. Hidden tools leave the prompt and cannot be called."
   }
 }

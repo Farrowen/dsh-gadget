@@ -1125,6 +1125,38 @@ export function apply(ctx, config) {
     return parsed
   }
 
+  // [NEW local-guard] 这几条路由是给本机页面用的，但 DSH 不为 webServer 路由做同源校验，
+  // 浏览器里任意网页都能向 127.0.0.1 发请求。这里自己挡：Host 必须是回环地址、
+  // 跨站请求拒绝、带 Origin 时必须与 Host 同源（同时防 DNS rebinding）。
+  const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+  function localRequestError(req) {
+    const headers = req?.headers ?? {}
+    const host = typeof headers.host === 'string' ? headers.host.trim() : ''
+    if (host === '') return '缺少 Host 头'
+    let authority
+    try {
+      authority = new URL(`http://${host}`)
+    } catch {
+      return 'Host 头不合法'
+    }
+    const name = authority.hostname
+    if (!LOOPBACK_HOSTNAMES.has(name) && !name.startsWith('127.')) return '只接受本机回环地址'
+    const site = String(headers['sec-fetch-site'] ?? '').toLowerCase()
+    if (site === 'cross-site' || site === 'same-site') return '拒绝跨站请求'
+    const origin = headers.origin
+    if (origin === 'null') return '拒绝无来源的跨站请求'
+    if (typeof origin === 'string' && origin !== '') {
+      let parsed
+      try {
+        parsed = new URL(origin)
+      } catch {
+        return 'Origin 不合法'
+      }
+      if (parsed.host !== authority.host) return 'Origin 与 Host 不同源'
+    }
+    return ''
+  }
+
   // [NEW notes-ui] 手记浏览/管理的数据源。列表只带 120 字预览，正文按 &n= 单条取。
   function notePreview(body) {
     const lines = String(body ?? '')
@@ -1263,6 +1295,11 @@ export function apply(ctx, config) {
 
   const notesHandler = async (req, res) => {
     try {
+      const rejected = localRequestError(req)
+      if (rejected !== '') {
+        send(res, 403, { ok: false, error: rejected })
+        return
+      }
       const url = new URL(req.url ?? NOTES_ROUTE, 'http://localhost')
       if (req.method === 'GET' || req.method === 'HEAD') {
         const sessionId = url.searchParams.get('session') ?? ''
@@ -1311,6 +1348,11 @@ export function apply(ctx, config) {
 
   const handler = async (req, res) => {
     try {
+      const rejected = localRequestError(req)
+      if (rejected !== '') {
+        send(res, 403, { ok: false, error: rejected })
+        return
+      }
       const url = new URL(req.url ?? ROUTE, 'http://localhost')
       if (req.method === 'GET' || req.method === 'HEAD') {
         const sessionId = url.searchParams.get('session') ?? ''
@@ -1389,6 +1431,11 @@ export function apply(ctx, config) {
   // 用 deriveMessages() 现拉一次，不常驻。
   const promptHandler = async (req, res) => {
     try {
+      const rejected = localRequestError(req)
+      if (rejected !== '') {
+        send(res, 403, { ok: false, error: rejected })
+        return
+      }
       if (req.method === 'POST') {
         // [NEW refine-prompt] 淬炼「提示词」模式保存：把这一档改过的提示词存进会话的 meta.json。
         const body = await readJsonBody(req)
@@ -1817,6 +1864,11 @@ export function apply(ctx, config) {
   const MAX_REFINE_RUNS = 8
 
   const refineHandler = async (req, res) => {
+    const rejected = localRequestError(req)
+    if (rejected !== '') {
+      send(res, 403, { ok: false, error: rejected })
+      return
+    }
     if (req.method === 'GET') {
       try {
         // [NEW refine-prompt] 顺带把「每档的当前值 + 内置默认」给出去，页面按档位开提示词模式时要。

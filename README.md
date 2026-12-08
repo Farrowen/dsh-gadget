@@ -139,7 +139,9 @@
 用户说「把 XX 类工具关掉」时，模型会调 `gadget_tool`（`action: list|off|on|reset` + `target`）。
 `gadget_tool` 自己**永远不会被关掉**，所以即使 `all off` 也留着一条回来的路。
 
-脚本/外部程序用 HTTP（挂在框架 `webServer` 上，只监听回环；`/api` 那套鉴权不覆盖它）：
+脚本/外部程序用 HTTP（挂在框架 `webServer` 上）。这些路由**不用 `/api` 的鉴权**，所以在每个入口自己做了一道本机校验：
+只接受回环 `Host`（`127.0.0.1` / `localhost` / `[::1]`）、拒绝 `Sec-Fetch-Site: cross-site|same-site`、带 `Origin` 时必须与 `Host` 同源，
+否则返回 `403`（挡住「浏览器里任意网页向 127.0.0.1 发请求」和 DNS rebinding）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -212,7 +214,9 @@ tag: critical
 ## 版本沿革
 
 本包从 `dsh-tool-switch`（会话级工具开关）演化而来，`dsh-gadget@0.3.0` 起改名并扩成四页签；
-0.3.0 已发布到 npm（`dsh-gadget`）；0.3.1 只改文档，用来刷掉 npm 页面上那句「没有发 npm」的旧说明。
+0.3.0 已发布到 npm（`dsh-gadget`）；0.3.1 只改文档，用来刷掉 npm 页面上那句「没有发 npm」的旧说明；
+0.3.2 给四条 HTTP 路由加了本机请求校验（`Host` 必须回环、拒绝 `Sec-Fetch-Site: cross-site/same-site`、
+带 `Origin` 时必须与 `Host` 同源），不再依赖 `/api` 那套鉴权，见「已知边界」。
 
 | 功能 | 来历 |
 |---|---|
@@ -323,7 +327,8 @@ node test\probe-client-graph.mjs
   `· 会话固定` 且勾选框禁用（例如某些 preset 注册的 `ops_discover_tools`）。
 - **只有按会话，没有全局默认**：新会话默认全开。
 - **面板文案没走 i18n**：中文硬编码在 bundle 里。
-- **HTTP 只监听回环、没有额外鉴权**：它只能改「本会话能用哪些工具」，不碰凭证、文件内容和执行权限。
+- **HTTP 路由自带本机校验**：只接受回环 `Host`、拒绝跨站请求、`Origin` 必须与 `Host` 同源（否则 `403`）；
+  因此如果 DSH 绑到非回环地址（`dsh web --host 0.0.0.0`），这些路由会拒绝服务。它只能改「本会话能用哪些工具」，不碰凭证、文件内容和执行权限。
 
 ## 开发
 
