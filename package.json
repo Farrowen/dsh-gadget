@@ -1,6 +1,6 @@
 {
   "name": "dsh-gadget",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "DSH plugin: per-session tool switch, prompt inspector, shared notes, and draft refinement — four tabs under the composer. Zero runtime dependencies.",
   "type": "module",
   "main": "index.js",

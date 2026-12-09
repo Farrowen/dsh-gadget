@@ -139,8 +139,10 @@
 用户说「把 XX 类工具关掉」时，模型会调 `gadget_tool`（`action: list|off|on|reset` + `target`）。
 `gadget_tool` 自己**永远不会被关掉**，所以即使 `all off` 也留着一条回来的路。
 
-脚本/外部程序用 HTTP（挂在框架 `webServer` 上）。这些路由**不用 `/api` 的鉴权**，所以在每个入口自己做了一道本机校验：
-只接受回环 `Host`（`127.0.0.1` / `localhost` / `[::1]`）、拒绝 `Sec-Fetch-Site: cross-site|same-site`、带 `Origin` 时必须与 `Host` 同源，
+脚本/外部程序用 HTTP（挂在框架 `webServer` 上）。这些路由不走 `/api` 的 RPC 通道，所以自己把两道关（0.3.3 起裸 curl 会 401，调用方要带 DSH 会话 cookie）：
+
+1. **DSH 宿主准入层**（`connection.requestRejection`，市场审核要求的接入点）：`connection` 服务存在时先走它——Host/Origin fence + 浏览器会话认证，拒绝返回 `403`/`401`；
+2. **自写回落**（`connection` 不存在时，例如 CLI 或裁剪过的 profile）：只接受回环 `Host`（`127.0.0.1` / `localhost` / `[::1]`）、拒绝 `Sec-Fetch-Site: cross-site|same-site`、带 `Origin` 时必须与 `Host` 同源，
 否则返回 `403`（挡住「浏览器里任意网页向 127.0.0.1 发请求」和 DNS rebinding）：
 
 | 方法 | 路径 | 说明 |
@@ -216,7 +218,8 @@ tag: critical
 本包从 `dsh-tool-switch`（会话级工具开关）演化而来，`dsh-gadget@0.3.0` 起改名并扩成四页签；
 0.3.0 已发布到 npm（`dsh-gadget`）；0.3.1 只改文档，用来刷掉 npm 页面上那句「没有发 npm」的旧说明；
 0.3.2 给四条 HTTP 路由加了本机请求校验（`Host` 必须回环、拒绝 `Sec-Fetch-Site: cross-site/same-site`、
-带 `Origin` 时必须与 `Host` 同源），不再依赖 `/api` 那套鉴权，见「已知边界」。
+带 `Origin` 时必须与 `Host` 同源），不再依赖 `/api` 那套鉴权，见「已知边界」；
+0.3.3 起接入 DSH 宿主准入层（`connection.requestRejection`），自写校验只作为 `connection` 缺失时的回落。
 
 | 功能 | 来历 |
 |---|---|
@@ -296,6 +299,8 @@ pnpm add github:Farrowen/dsh-gadget              # 或 file:<本地 tgz>
 
 ```powershell
 # 1) Host 路由活着：200；不带 session 应 400；随便一个路径应 404
+#    注意：0.3.3 起路由接入宿主准入层，裸 curl 没有 DSH 会话 cookie 会得到 401，
+#    要验接口请在浏览器 DevTools 里 fetch，或改用页面本身（页面请求自带 cookie）。
 curl.exe "http://127.0.0.1:43129/gadget/state?session=test"
 curl.exe "http://127.0.0.1:43129/gadget/state"
 
@@ -327,7 +332,8 @@ node test\probe-client-graph.mjs
   `· 会话固定` 且勾选框禁用（例如某些 preset 注册的 `ops_discover_tools`）。
 - **只有按会话，没有全局默认**：新会话默认全开。
 - **面板文案没走 i18n**：中文硬编码在 bundle 里。
-- **HTTP 路由自带本机校验**：只接受回环 `Host`、拒绝跨站请求、`Origin` 必须与 `Host` 同源（否则 `403`）；
+- **HTTP 路由两层校验**：优先走 DSH 宿主准入层（`connection.requestRejection`，Host/Origin fence + 会话认证），
+  `connection` 服务缺失时回落到自写检查——只接受回环 `Host`、拒绝跨站请求、`Origin` 必须与 `Host` 同源（否则 `403`）；
   因此如果 DSH 绑到非回环地址（`dsh web --host 0.0.0.0`），这些路由会拒绝服务。它只能改「本会话能用哪些工具」，不碰凭证、文件内容和执行权限。
 
 ## 开发

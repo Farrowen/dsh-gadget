@@ -1157,6 +1157,21 @@ export function apply(ctx, config) {
     return ''
   }
 
+  // [NEW host-admission] 市场提交要求路由接入 DSH 宿主准入层（connection 服务）：
+  // 它做 Host/Origin fence + 浏览器会话/API 认证，返回 403/401 数字状态码。
+  // connection 不存在（CLI、测试、被裁掉的 profile）时返回 null，回落到上面的自写检查。
+  let connectionService = null
+  function hostRejection(req) {
+    const service = connectionService
+    if (service === null || typeof service.requestRejection !== 'function') return null
+    try {
+      const rejection = service.requestRejection(req)
+      return typeof rejection === 'number' ? rejection : null
+    } catch {
+      return null
+    }
+  }
+
   // [NEW notes-ui] 手记浏览/管理的数据源。列表只带 120 字预览，正文按 &n= 单条取。
   function notePreview(body) {
     const lines = String(body ?? '')
@@ -1295,6 +1310,11 @@ export function apply(ctx, config) {
 
   const notesHandler = async (req, res) => {
     try {
+      const denied = hostRejection(req)
+      if (denied !== null) {
+        send(res, denied, { ok: false, error: denied === 401 ? 'unauthorized' : 'forbidden' })
+        return
+      }
       const rejected = localRequestError(req)
       if (rejected !== '') {
         send(res, 403, { ok: false, error: rejected })
@@ -1348,6 +1368,11 @@ export function apply(ctx, config) {
 
   const handler = async (req, res) => {
     try {
+      const denied = hostRejection(req)
+      if (denied !== null) {
+        send(res, denied, { ok: false, error: denied === 401 ? 'unauthorized' : 'forbidden' })
+        return
+      }
       const rejected = localRequestError(req)
       if (rejected !== '') {
         send(res, 403, { ok: false, error: rejected })
@@ -1431,6 +1456,11 @@ export function apply(ctx, config) {
   // 用 deriveMessages() 现拉一次，不常驻。
   const promptHandler = async (req, res) => {
     try {
+      const denied = hostRejection(req)
+      if (denied !== null) {
+        send(res, denied, { ok: false, error: denied === 401 ? 'unauthorized' : 'forbidden' })
+        return
+      }
       const rejected = localRequestError(req)
       if (rejected !== '') {
         send(res, 403, { ok: false, error: rejected })
@@ -1864,6 +1894,11 @@ export function apply(ctx, config) {
   const MAX_REFINE_RUNS = 8
 
   const refineHandler = async (req, res) => {
+    const denied = hostRejection(req)
+    if (denied !== null) {
+      send(res, denied, { ok: false, error: denied === 401 ? 'unauthorized' : 'forbidden' })
+      return
+    }
     const rejected = localRequestError(req)
     if (rejected !== '') {
       send(res, 403, { ok: false, error: rejected })
@@ -2010,6 +2045,17 @@ export function apply(ctx, config) {
 
   ctx.inject(['llm'], (llmCtx) => {
     llmService = llmCtx.llm
+  })
+
+  // [NEW host-admission] DSH 宿主准入层；没有这个服务时 hostRejection() 返回 null，
+  // 路由退回自写的回环/同源检查，所以这里必须是可选依赖。
+  ctx.inject(['connection'], (connectionCtx) => {
+    connectionService = connectionCtx.connection
+    try {
+      ctx.logger?.info?.('[gadget] host admission enabled (connection service)')
+    } catch {
+      /* 日志只是提示 */
+    }
   })
 
   ctx.inject(['webServer'], (webCtx) => {
