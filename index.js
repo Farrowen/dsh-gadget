@@ -115,6 +115,10 @@ const MAX_NAME_LENGTH = 200
 /** 最多给多少个会话留提示词快照 / agent 引用（只用于只读页面）。 */
 const MAX_PROMPT_SESSIONS = 32
 
+/** [NEW tool-profiles] 方案名上限与方案数量上限。 */
+const MAX_PROFILE_NAME_LENGTH = 40
+const MAX_TOOL_PROFILES = 50
+
 /**
  * 模型可调用的开关工具名；它自己永远不会被关掉，否则唯一的 headless 入口就没了。
  * [MOD gadget-tool] 从 tool_switch 改名成 gadget_tool，和记忆工具 gadget_* 同一前缀。
@@ -301,16 +305,7 @@ function createCustomPromptMessage(text) {
   }
 }
 
-/** 自动提醒注入用的 user 消息；和 time-context 一样走 pre-step，会落进会话日志。 */
-function createReminderMessage(text) {
-  return {
-    role: 'user',
-    content: [{ type: 'text', text }],
-    source: { kind: 'gadget-distill-reminder', form: 'notice', summary: 'gadget 摘要提醒' },
-    id: randomUUID(),
-  }
-}
-
+// [MOD m21284] createReminderMessage 已删除：自动提醒整条移除（和自定义提示词功能重叠）。
 class SelectionStore {
   constructor(file) {
     this.file = file
@@ -359,19 +354,153 @@ class SelectionStore {
     }
   }
 
-  /** 每 N 轮提醒一次；0=关闭。state.json 里的值优先于插件配置，运行期可改。 */
-  distillEvery(fallback) {
-    const value = Number(this.data.settings?.distillEvery ?? fallback)
-    return Number.isFinite(value) ? Math.min(1000, Math.max(0, Math.floor(value))) : 0
+  /** [NEW global-settings] 工具窗口宽度：全局一项，不属于某个会话。 */
+  windowWidth(fallback = 440) {
+    const value = Number(this.data.settings?.windowWidth ?? fallback)
+    return Number.isFinite(value) ? Math.min(1500, Math.max(320, Math.round(value))) : fallback
   }
 
-  setDistillEvery(value) {
+  setWindowWidth(value) {
     const number = Number(value)
     if (!Number.isFinite(number)) return null
-    const clamped = Math.min(1000, Math.max(0, Math.floor(number)))
-    this.data.settings = { ...(this.data.settings ?? {}), distillEvery: clamped }
+    const clamped = Math.min(1500, Math.max(320, Math.round(number)))
+    this.data.settings = { ...(this.data.settings ?? {}), windowWidth: clamped }
     this.flush()
     return clamped
+  }
+
+  /** [NEW global-settings] 工具窗口高度：与宽度一起存进 settings，运行时可改。 */
+  windowHeight(fallback = 480) {
+    const value = Number(this.data.settings?.windowHeight ?? fallback)
+    return Number.isFinite(value) ? Math.min(1000, Math.max(240, Math.round(value))) : fallback
+  }
+
+  setWindowHeight(value) {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return null
+    const clamped = Math.min(1000, Math.max(240, Math.round(number)))
+    this.data.settings = { ...(this.data.settings ?? {}), windowHeight: clamped }
+    this.flush()
+    return clamped
+  }
+
+  /** [NEW window-offset] 窗口偏移：只加到最终 left/bottom 上，不参与任何夹取逻辑。 */
+  windowOffsetX(fallback = 0) {
+    const value = Number(this.data.settings?.windowOffsetX ?? fallback)
+    return Number.isFinite(value) ? Math.min(2000, Math.max(-2000, Math.round(value))) : fallback
+  }
+
+  windowOffsetY(fallback = 0) {
+    const value = Number(this.data.settings?.windowOffsetY ?? fallback)
+    return Number.isFinite(value) ? Math.min(2000, Math.max(-2000, Math.round(value))) : fallback
+  }
+
+  setWindowOffsetX(value) {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return null
+    const clamped = Math.min(2000, Math.max(-2000, Math.round(number)))
+    this.data.settings = { ...(this.data.settings ?? {}), windowOffsetX: clamped }
+    this.flush()
+    return clamped
+  }
+
+  setWindowOffsetY(value) {
+    const number = Number(value)
+    if (!Number.isFinite(number)) return null
+    const clamped = Math.min(2000, Math.max(-2000, Math.round(number)))
+    this.data.settings = { ...(this.data.settings ?? {}), windowOffsetY: clamped }
+    this.flush()
+    return clamped
+  }
+
+  /** [NEW tool-profiles] 全局工具配置方案：一组命名好的「关掉哪些工具」。 */
+  toolProfiles() {
+    const list = Array.isArray(this.data.settings?.toolProfiles) ? this.data.settings.toolProfiles : []
+    const result = []
+    for (const item of list) {
+      const name = typeof item?.name === 'string' ? item.name.trim() : ''
+      if (name === '') continue
+      const disabled = Array.isArray(item?.disabled)
+        ? item.disabled.filter((entry) => typeof entry === 'string' && entry.length > 0 && entry.length <= MAX_NAME_LENGTH)
+        : []
+      result.push({ name, disabled: [...new Set(disabled)].sort() })
+    }
+    return result
+  }
+
+  /** 同名覆盖；返回落地后的方案，名字为空返回 null。 */
+  saveToolProfile(name, disabled) {
+    const cleanName = String(name ?? '').trim().slice(0, MAX_PROFILE_NAME_LENGTH)
+    if (cleanName === '') return null
+    const list = this.toolProfiles().filter((item) => item.name !== cleanName)
+    const cleaned = (Array.isArray(disabled) ? disabled : []).filter(
+      (item) => typeof item === 'string' && item.length > 0 && item.length <= MAX_NAME_LENGTH,
+    )
+    list.push({ name: cleanName, disabled: [...new Set(cleaned)].sort() })
+    this.data.settings = { ...(this.data.settings ?? {}), toolProfiles: list.slice(-MAX_TOOL_PROFILES) }
+    this.flush()
+    return list[list.length - 1]
+  }
+
+  /** 会话最近一次套用的方案名（纯展示用）。 */
+  sessionProfile(sessionId) {
+    const value = this.data.profileBySession?.[sessionId]
+    return typeof value === 'string' && value !== '' ? value : null
+  }
+
+  setSessionProfile(sessionId, name) {
+    const map = { ...(this.data.profileBySession ?? {}) }
+    if (typeof name === 'string' && name !== '') map[sessionId] = name
+    else delete map[sessionId]
+    this.data.profileBySession = map
+    this.flush()
+  }
+
+  writeToolProfiles(list) {
+    this.data.settings = { ...(this.data.settings ?? {}), toolProfiles: list }
+    this.flush()
+  }
+
+  /** 改名；新名字为空/重复/不存在返回 null。 */
+  renameToolProfile(from, to) {
+    const clean = String(to ?? '').trim().slice(0, MAX_PROFILE_NAME_LENGTH)
+    if (clean === '' || clean === from) return null
+    const list = this.toolProfiles()
+    if (!list.some((item) => item.name === from)) return null
+    if (list.some((item) => item.name === clean)) return null
+    this.writeToolProfiles(list.map((item) => (item.name === from ? { ...item, name: clean } : item)))
+    const map = { ...(this.data.profileBySession ?? {}) }
+    let changed = false
+    for (const [session, name] of Object.entries(map)) {
+      if (name === from) {
+        map[session] = clean
+        changed = true
+      }
+    }
+    if (changed) {
+      this.data.profileBySession = map
+      this.flush()
+    }
+    return clean
+  }
+
+  removeToolProfile(name) {
+    const list = this.toolProfiles()
+    if (!list.some((item) => item.name === name)) return null
+    this.writeToolProfiles(list.filter((item) => item.name !== name))
+    const map = { ...(this.data.profileBySession ?? {}) }
+    let changed = false
+    for (const [session, current] of Object.entries(map)) {
+      if (current === name) {
+        delete map[session]
+        changed = true
+      }
+    }
+    if (changed) {
+      this.data.profileBySession = map
+      this.flush()
+    }
+    return name
   }
 
   /** [NEW prompt-capture] 指令透视是否继续捕获装配结果；默认开。只影响「记录」，不影响装配与请求。 */
@@ -387,17 +516,7 @@ class SelectionStore {
     this.flush()
   }
 
-  /** 上一次发摘要提醒时的轮次号；0 表示还没提醒过。 */
-  distillAnchor(sessionId) {
-    const value = this.data.distillAnchors?.[sessionId]
-    return Number.isInteger(value) && value >= 0 ? value : 0
-  }
-
-  setDistillAnchor(sessionId, turn) {
-    this.data.distillAnchors = { ...(this.data.distillAnchors ?? {}), [sessionId]: turn }
-    this.flush()
-  }
-
+  // [MOD m21284] distillAnchor / setDistillAnchor 已删除：自动提醒整条移除。
   /** 自定义提示词：每会话一条，`{ text, enabled, every }`，every=每几轮发一次（1–10）。 */
   customPrompt(sessionId) {
     const entry = this.data.customPrompts?.[sessionId]
@@ -499,11 +618,7 @@ export function apply(ctx, config) {
   }
   migrateLegacyState(stateFile)
   const store = new SelectionStore(stateFile)
-  // [NEW distill-auto] 插件配置里的默认值；state.json 的 settings.distillEvery 优先，便于以后 UI 直接改。
-  const defaultDistillEvery = (() => {
-    const value = Number(settings.distillEvery)
-    return Number.isFinite(value) ? Math.min(1000, Math.max(0, Math.floor(value))) : 0
-  })()
+  // [MOD m21284] defaultDistillEvery 已删除：自动提醒整条移除。
 
   // [NEW notes-notice] 手记的「区 + 最大编号 + 条数」签名。模型自己写/删之后会
   // 主动刷新它，所以只有用户手动改文件才会和基线不一样。
@@ -539,9 +654,10 @@ export function apply(ctx, config) {
   }
 
   /**
-   * 每 N 轮在开新一轮时提醒模型一次：可以调 gadget_distill 记摘要，也可以拒绝。
-   * 只在 step 1 注入；提醒本身是一条 user 消息（和 time-context 一样会落进会话日志）。
+   * 每轮第一步的注入入口（注入的是「自定义提示词」和「手记变化通知」）。
+   * 只在 step 1 注入；注入内容都是 user 消息（和 time-context 一样会落进会话日志）。
    */
+  // [MOD m21284] 注释同步：原来的「每 N 轮提醒记手记」已删除。
   ctx.on('agent/pre-step', async ({ agent, turn, step }, next) => {
     const decision = await next()
     if (decision.kind === 'reject') return decision
@@ -591,26 +707,7 @@ export function apply(ctx, config) {
       }
     }
 
-    const every = store.distillEvery(defaultDistillEvery)
-    if (every >= 1) {
-      const anchor = store.distillAnchor(sessionId)
-      if (anchor === 0) {
-        // 第一次看到这个会话：从当前轮开始计时，不在开启的瞬间就提醒。
-        store.setDistillAnchor(sessionId, turn)
-      } else {
-        const elapsed = turn - anchor
-        if (elapsed >= every) {
-          // 先记锚点再注入，避免同一步重试时重复发。
-          store.setDistillAnchor(sessionId, turn)
-          const text =
-            `（gadget 的自动提醒）距上次记手记已经过了 ${elapsed} 轮。如果这几轮有值得记的内容（结论、决定、改了哪里），调用 gadget_distill 写一条，参数写成「标题: 内容」；` +
-            `如果只是寒暄、重复失败、没有结论，就不要调用。`
-          extra.push(createReminderMessage(text))
-        }
-      }
-    }
-
-    // [NEW notes-notice] 放在摘要提醒之后：提醒更稳定、更容易吃到前缀缓存，变化通知更靠后。
+    // [NEW notes-notice] 手记变化通知。
     // 只有「换区」或「新增」才提醒；删除只更新基线，不打扰模型。
     const signature = notesSignature(sessionId)
     const seen = store.notesSeen(sessionId)
@@ -786,7 +883,7 @@ export function apply(ctx, config) {
   }
 
   // [NEW prompt-derived] 系统提示词之外，还有一类东西是「以 user 消息的形式」进
-  // 历史的：AGENTS.md、运行时/时间上下文、gadget 自己的摘要提醒。它们不进
+  // 历史的：AGENTS.md、运行时/时间上下文。它们不进
   // system，也不在 assembly 里，只能从会话的派生历史里捞。deriveMessages() 走
   // surface 缓存，只读、只增长，打开页面时调一次足够。
   function describeInjectedMessages(agent) {
@@ -802,7 +899,7 @@ export function apply(ctx, config) {
         if (text.trim() === '') continue
         const kind = typeof message.source?.kind === 'string' ? message.source.kind : ''
         // 主人自己敲的话 source.kind === 'user'；其余 kind（runtime-context、
-        // time-context、gadget-distill-reminder…）都算注入。AGENTS.md 那类没有
+        // time-context、gadget-custom-prompt…）都算注入。AGENTS.md 那类没有
         // 专用 kind，用 <system-reminder> 开头认。
         const named = kind !== '' && kind !== 'user'
         if (!named && !/^<system-reminder>/i.test(text.trim())) continue
@@ -1091,7 +1188,16 @@ export function apply(ctx, config) {
       disabled: [...disabled].sort(),
       missing,
       counts: { total: knownNames.length, enabled: enabledCount, disabled: knownNames.length - enabledCount, fixed: fixedCount },
-      distillEvery: store.distillEvery(defaultDistillEvery),
+      // [MOD m21284] distillEvery 不再下发：自动提醒整条移除。
+      // [NEW global-settings] 全局设置（目前只有窗口宽度），不属于会话。
+      windowWidth: store.windowWidth(),
+      windowHeight: store.windowHeight(),
+      // [NEW window-offset] 窗口偏移：只影响客户端最终定位，默认 0。
+      windowOffsetX: store.windowOffsetX(),
+      windowOffsetY: store.windowOffsetY(),
+      // [NEW tool-profiles] 工具配置方案：只回名字和条数，应用时按名字查。
+      toolProfiles: store.toolProfiles().map((item) => ({ name: item.name, count: item.disabled.length })),
+      sessionProfile: store.sessionProfile(sessionId),
       customPrompt: store.customPrompt(sessionId),
       groups: ordered,
       updatedAt: new Date().toISOString(),
@@ -1405,14 +1511,7 @@ export function apply(ctx, config) {
         send(res, 400, { ok: false, error: 'missing session' })
         return
       }
-      // [NEW distill-auto] 设置通道：distillEvery 可以单独 POST（UI 以后直接调这个）。
-      if (body.distillEvery !== undefined) {
-        const applied = store.setDistillEvery(body.distillEvery)
-        if (applied === null) {
-          send(res, 400, { ok: false, error: 'distillEvery must be a number' })
-          return
-        }
-      }
+      // [MOD m21284] distillEvery 的设置通道已删除（自动提醒整条移除）。
       // [NEW custom-prompt] 自定义提示词：保存文本 / 开关 / 频率都走这里，部分字段即可。
       if (body.customPrompt !== undefined) {
         if (body.customPrompt === null || typeof body.customPrompt !== 'object' || Array.isArray(body.customPrompt)) {
@@ -1432,8 +1531,86 @@ export function apply(ctx, config) {
         }
         store.setPromptCapture(sessionId, body.promptCapture)
       }
+      // [NEW global-settings] 工具窗口宽度：全局设置，不属于会话。
+      if (body.windowWidth !== undefined) {
+        if (store.setWindowWidth(body.windowWidth) === null) {
+          send(res, 400, { ok: false, error: 'windowWidth must be a number' })
+          return
+        }
+      }
+      // [NEW global-settings] 工具窗口高度：同一套读写路径。
+      if (body.windowHeight !== undefined) {
+        if (store.setWindowHeight(body.windowHeight) === null) {
+          send(res, 400, { ok: false, error: 'windowHeight must be a number' })
+          return
+        }
+      }
+      // [NEW tool-profiles] 工具配置方案：从当前会话的开关捕获成命名方案 / 把方案应用到当前会话。
+      if (body.profileCapture !== undefined) {
+        if (typeof body.profileCapture !== 'string') {
+          send(res, 400, { ok: false, error: 'profileCapture must be a name' })
+          return
+        }
+        const saved = store.saveToolProfile(body.profileCapture, [...store.disabled(sessionId)])
+        if (saved === null) {
+          send(res, 400, { ok: false, error: 'profileCapture must be a name' })
+          return
+        }
+        store.setSessionProfile(sessionId, saved.name)
+      }
+      if (body.profileApply !== undefined) {
+        if (typeof body.profileApply !== 'string') {
+          send(res, 400, { ok: false, error: 'profileApply must be a name' })
+          return
+        }
+        const profile = store.toolProfiles().find((item) => item.name === body.profileApply)
+        if (profile === undefined) {
+          send(res, 400, { ok: false, error: 'unknown profile' })
+          return
+        }
+        const next = applySelection(sessionId, profile.disabled)
+        store.setSessionProfile(sessionId, profile.name)
+        send(res, 200, next)
+        return
+      }
+      // [NEW window-offset] 窗口偏移：同一套读写路径，范围 ±2000。
+      if (body.windowOffsetX !== undefined) {
+        if (store.setWindowOffsetX(body.windowOffsetX) === null) {
+          send(res, 400, { ok: false, error: 'windowOffsetX must be a number' })
+          return
+        }
+      }
+      if (body.windowOffsetY !== undefined) {
+        if (store.setWindowOffsetY(body.windowOffsetY) === null) {
+          send(res, 400, { ok: false, error: 'windowOffsetY must be a number' })
+          return
+        }
+      }
+      if (body.profileRemove !== undefined) {
+        if (typeof body.profileRemove !== 'string' || store.removeToolProfile(body.profileRemove) === null) {
+          send(res, 400, { ok: false, error: 'unknown profile' })
+          return
+        }
+      } else if (body.profileRename !== undefined) {
+        const { from, to } = body.profileRename ?? {}
+        if (typeof from !== 'string' || typeof to !== 'string' || store.renameToolProfile(from, to) === null) {
+          send(res, 400, { ok: false, error: 'rename failed (empty, duplicate, or missing)' })
+          return
+        }
+      }
       if (!Array.isArray(body.disabled)) {
-        if (body.distillEvery === undefined && body.customPrompt === undefined && body.promptCapture === undefined) {
+        if (
+          body.customPrompt === undefined &&
+          body.promptCapture === undefined &&
+          body.windowWidth === undefined &&
+          body.windowHeight === undefined &&
+          body.windowOffsetX === undefined &&
+          body.windowOffsetY === undefined &&
+          body.profileCapture === undefined &&
+          body.profileApply === undefined &&
+          body.profileRemove === undefined &&
+          body.profileRename === undefined
+        ) {
           send(res, 400, { ok: false, error: 'missing disabled[]' })
           return
         }
