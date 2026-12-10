@@ -131,7 +131,7 @@ const SWITCH_TOOL_NAME = 'gadget_tool'
 // comfyui_run），这样 300+ 个工具也不会挤进一个「其他」。
 // ---------------------------------------------------------------------------
 
-// [MOD groups] 分组重排：BillionContext 单独成组放最前 + 任务编排组收纳子代理/workflow/
+// [MOD groups] 分组重排：任务编排组收纳子代理/workflow/
 // 团队工具 + 修正 wait_agent 落单。原来的顺序是「按能力从底层到高层」，但实测
 // groupOf() 的前缀兜底会把没命中正则的工具拆成 acp / search / team / wait 等
 // 碎片组，用起来反而找不到。现在按「用户改这个开关时真正在意的边界」重排。
